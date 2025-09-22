@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="sw">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Kavishe Meme Editor – Full Controls</title>
+<style>
+  body{font-family:Arial, Helvetica, sans-serif;background:#f3f3f3;margin:12px;text-align:center}
+  #canvasWrap{display:inline-block;position:relative;border:2px solid #222;background:#fff}
+  canvas{display:block}
+  .toolbar{margin:10px 0;display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+  .toolbar > *{padding:6px 8px;border-radius:6px;border:1px solid #ccc;background:#fff}
+  .icon-library img{width:48px;height:48px;object-fit:cover;margin:3px;border:1px solid #bbb;cursor:pointer}
+  label{font-size:12px;margin-right:4px}
+  button{cursor:pointer}
+  .small{padding:4px 6px;font-size:13px}
+</style>
+</head>
+<body>
+
+<h2>Kavishe Meme Editor — Full</h2>
+
+<div class="toolbar">
+  <input type="file" id="imgUpload" class="small">
+  <input id="textInput" placeholder="Andika hapa..." class="small" style="min-width:160px">
+  <select id="bubbleType" class="small">
+    <option value="none">No Bubble</option>
+    <option value="speech">Speech</option>
+    <option value="thought">Thought</option>
+    <option value="shout">Shout</option>
+  </select>
+  <select id="fontFamily" class="small">
+    <option>Arial</option>
+    <option>Impact</option>
+    <option>"Comic Sans MS"</option>
+    <option>Verdana</option>
+    <option>"Times New Roman"</option>
+    <option>"Courier New"</option>
+    <option>"Georgia"</option>
+    <option>"Tahoma"</option>
+    <option>"Trebuchet MS"</option>
+    <option>"Palatino Linotype"</option>
+  </select>
+
+  <label>Rangi</label><input type="color" id="textColor" value="#000000" class="small">
+  <label>Size</label>
+  <button id="decSize" class="small">−</button>
+  <input id="textSize" type="number" value="36" min="8" max="300" style="width:60px" />
+  <button id="incSize" class="small">+</button>
+
+  <label>Style</label>
+  <button id="boldBtn" class="small">B</button>
+  <button id="italicBtn" class="small">I</button>
+
+  <label>Opacity</label>
+  <input type="range" id="opacity" min="0.1" max="1" step="0.05" value="1">
+
+  <button id="addTextBtn" class="small">Ongeza</button>
+  <button id="deleteSelected" class="small">Futa</button>
+  <button id="bringFwd" class="small">↑</button>
+  <button id="sendBack" class="small">↓</button>
+
+  <label>Rotate</label><input type="range" id="rotateSlider" min="-180" max="180" value="0" style="width:120px">
+  <button id="undo" class="small">Undo</button>
+  <button id="redo" class="small">Redo</button>
+  <button id="save" class="small">Hifadhi</button>
+  <button id="share" class="small">Share</button>
+</div>
+
+<div id="canvasWrap">
+  <canvas id="c" width="640" height="640"></canvas>
+</div>
+
+<h3>Icon Library (bonyeza kuongeza)</h3>
+<div class="icon-library">
+  <img src="https://i.imgur.com/4AiXzf8.png" alt="">
+  <img src="https://i.imgur.com/5a8M8pG.png" alt="">
+  <img src="https://i.imgur.com/H6R9X8B.png" alt="">
+</div>
+
+<script>
+/* ====== CORE STATE ====== */
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+let bgImg = new Image();
+let elements = [];
+let selected = null;
+let drag = false;
+let dragOffset = {x:0,y:0};
+let action = null;
+const handleSize = 12;
+let undoStack = [];
+let redoStack = [];
+
+const $ = id => document.getElementById(id);
+function pushUndo(){ undoStack.push(JSON.stringify(elements)); if(undoStack.length>50) undoStack.shift(); redoStack=[]; }
+function restoreFromJSON(json){ elements=JSON.parse(json)||[]; elements.forEach(el=>{if(el.type==='icon'){el.imgObj=new Image();el.imgObj.src=el.src;}}); draw(); }
+function snapId(){ return Date.now() + Math.floor(Math.random()*999); }
+
+function clearCanvas(){ ctx.clearRect(0,0,canvas.width,canvas.height); }
+function draw(){ 
+  clearCanvas();
+  if(bgImg.src) ctx.drawImage(bgImg,0,0,canvas.width,canvas.height);
+  elements.forEach(el=>drawElement(el,el===selected));
+}
+
+function drawElement(el,isSelected){
+  ctx.save();
+  ctx.translate(el.x,el.y);
+  ctx.rotate((el.rotation||0)*Math.PI/180);
+
+  if(el.type==='text'){
+    ctx.font=`${el.bold?'bold ':''}${el.italic?'italic ':''}${el.size}px ${el.font}`;
+    ctx.textAlign='center';
+    ctx.textBaseline='middle';
+    const w=ctx.measureText(el.text).width+20;
+    const h=el.size+20;
+    el.width=w; el.height=h;
+
+    if(el.bubble && el.bubble!=='none'){
+      ctx.globalAlpha=el.opacity||1;
+      ctx.fillStyle='white'; ctx.strokeStyle='black'; ctx.lineWidth=2;
+      if(el.bubble==='speech'){ ctx.beginPath(); ctx.ellipse(0,0,w/2,h/2,0,0,Math.PI*2); ctx.fill(); ctx.stroke(); ctx.beginPath(); ctx.moveTo(0,h/2); ctx.lineTo(-18,h/2+28); ctx.lineTo(18,h/2+28); ctx.closePath(); ctx.fill(); ctx.stroke(); }
+      else if(el.bubble==='thought'){ ctx.beginPath(); ctx.ellipse(0,0,w/2,h/2,0,0,Math.PI*2); ctx.fill(); ctx.stroke(); ctx.beginPath(); ctx.arc(w/2-10,h/2-10,8,0,Math.PI*2); ctx.fill(); ctx.stroke(); ctx.beginPath(); ctx.arc(w/2+6,h/2+6,5,0,Math.PI*2); ctx.fill(); ctx.stroke(); }
+      else if(el.bubble==='shout'){ ctx.beginPath(); const pts=[[-w/2,0],[-w/4,-h/2],[0,-h/2],[w/4,-h/2],[w/2,0],[w/4,h/2],[0,h/2],[-w/4,h/2]]; ctx.moveTo(...pts[0]); for(let p of pts) ctx.lineTo(...p); ctx.closePath(); ctx.fill(); ctx.stroke(); }
+      ctx.globalAlpha=1;
+    }
+
+    ctx.fillStyle=el.color||'#000';
+    ctx.globalAlpha=el.opacity||1;
+    ctx.fillText(el.text,0,0);
+    ctx.globalAlpha=1;
+
+  } else if(el.type==='icon'){
+    if(!el.imgObj){ el.imgObj=new Image(); el.imgObj.src=el.src; el.imgObj.onload=draw; }
+    const w=el.width||100,h=el.height||100;
+    ctx.drawImage(el.imgObj,-w/2,-h/2,w,h);
+    el.width=w; el.height=h;
+  }
+
+  if(isSelected){
+    ctx.strokeStyle='#0077ff'; ctx.lineWidth=2;
+    ctx.strokeRect(-el.width/2 -6,-el.height/2 -6,el.width+12,el.height+12);
+
+    ctx.fillStyle='#fff'; ctx.strokeStyle='#333'; ctx.lineWidth=1;
+    ctx.fillRect(el.width/2-6,el.height/2-6,handleSize,handleSize); ctx.strokeRect(el.width/2-6,el.height/2-6,handleSize,handleSize);
+    ctx.beginPath(); ctx.arc(el.width/2-6, -el.height/2-6-18, 8,0,Math.PI*2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle='#ff6666'; ctx.fillRect(-el.width/2-6,-el.height/2-6,handleSize,handleSize);
+    ctx.fillStyle='#000'; ctx.fillText('x',-el.width/2-6+handleSize/2,-el.height/2-6+handleSize/2+2);
+  }
+  ctx.restore();
+}
+
+function hitTest(mx,my){
+  for(let i=elements.length-1;i>=0;i--){
+    const el=elements[i];
+    const left=el.x-el.width/2-6,right=el.x+el.width/2+6,top=el.y-el.height/2-6,bottom=el.y+el.height/2+6;
+    if(selected && el===selected){
+      const brX=el.x+el.width/2-6,brY=el.y+el.height/2-6;
+      if(mx>=brX-handleSize && mx<=brX+handleSize && my>=brY-handleSize && my<=brY+handleSize) return {el,part:'resize'};
+      const rotX=el.x+el.width/2-6,rotY=el.y-el.height/2-6-18;
+      if(Math.hypot(mx-rotX,my-rotY)<=12) return {el,part:'rotate'};
+      const dlX=el.x-el.width/2-6,dlY=el.y-el.height/2-6;
+      if(mx>=dlX-handleSize && mx<=dlX+handleSize && my>=dlY-handleSize && my<=dlY+handleSize) return {el,part:'delete'};
+    }
+    if(mx>=left && mx<=right && my>=top && my<=bottom) return {el,part:'body'};
+  }
+  return null;
+}
+
+function getPos(e){ const rect=canvas.getBoundingClientRect(); const clientX=e.touches?e.touches[0].clientX:e.clientX; const clientY=e.touches?e.touches[0].clientY:e.clientY; return {x:clientX-rect.left,y:clientY-rect.top}; }
+
+canvas.addEventListener('mousedown', onPointerDown);
+canvas.addEventListener('touchstart', onPointerDown,{passive:false});
+canvas.addEventListener('mousemove', onPointerMove);
+canvas.addEventListener('touchmove', onPointerMove,{passive:false});
+canvas.addEventListener('mouseup', onPointerUp);
+canvas.addEventListener('touchend', onPointerUp);
+
+function onPointerDown(e){
+  e.preventDefault();
+  const p=getPos(e);
+  const hit=hitTest(p.x,p.y);
+  if(hit){
+    selected=hit.el;
+    action=hit.part==='resize'?'resize':hit.part==='rotate'?'rotate':hit.part==='delete'?null:'move';
+    if(hit.part==='delete'){ pushUndo(); elements=elements.filter(x=>x.id!==hit.el.id); selected=null; draw(); return; }
+    drag=true; dragOffset.x=p.x-selected.x; dragOffset.y=p.y-selected.y;
+    $('rotateSlider').value=selected.rotation||0;
+  } else { selected=null; draw(); }
+  draw();
+}
+
+function onPointerMove(e){
+  if(!drag || !selected) return;
+  e.preventDefault();
+  const p=getPos(e);
+  if(action==='move'){ selected.x=p.x-dragOffset.x; selected.y=p.y-dragOffset.y; }
+  else if(action==='resize'){ const dx=p.x-selected.x,dy=p.y-selected.y; const newW=Math.abs(dx)*2+12,newH=Math.abs(dy)*2+12; if(selected.type==='icon'){ selected.width=Math.max(20,newW); selected.height=Math.max(20,newH); } else { selected.size=Math.max(8,Math.round(newH*0.5)); } }
+  else if(action==='rotate'){ const ang=Math.atan2(p.y-selected.y,p.x-selected.x)*180/Math.PI; selected.rotation=ang+90; $('rotateSlider').value=selected.rotation; }
+  draw();
+}
+
+function onPointerUp(e){ if(drag && selected) pushUndo(); drag=false; action=null; draw(); }
+
+/* UI HOOKS */
+$('imgUpload').addEventListener('change', ev=>{ const f=ev.target.files[0]; if(!f) return; const r=new FileReader(); r.onload=function(evt){ bgImg=new Image(); bgImg.src=evt.target.result; bgImg.onload=draw; }; r.readAsDataURL(f); });
+
+$('incSize').addEventListener('click', ()=>{ $('textSize').value=Number($('textSize').value)+4; });
+$('decSize').addEventListener('click', ()=>{ $('textSize').value=Math.max(8,Number($('textSize').value)-4); });
+
+$('addTextBtn').addEventListener('click', ()=>{
+  const t=$('textInput').value.trim(); if(!t) return alert('Andika kitu kwanza');
+  const el={id:snapId(),type:'text',text:t,x:canvas.width/2,y:canvas.height/2,size:Number($('textSize').value)||36,font:$('fontFamily').value||'Arial',color:$('textColor').value||'#000',bold:$('boldBtn').classList.contains('active'),italic:$('italicBtn').classList.contains('active'),opacity:Number($('opacity').value),bubble:$('bubbleType').value,rotation:0,width:0,height:0};
+  elements.push(el); pushUndo(); draw();
+});
+
+$('deleteSelected').addEventListener('click', ()=>{ if(!selected) return alert('Hakuna kilichochaguliwa'); pushUndo(); elements=elements.filter(x=>x.id!==selected.id); selected=null; draw(); });
+
+$('bringFwd').addEventListener('click', ()=>{ if(!selected) return; const idx=elements.findIndex(x=>x.id===selected.id); if(idx>=0 && idx<elements.length-1){ const [el]=elements.splice(idx,1); elements.splice(idx+1,0,el); draw(); } });
+$('sendBack').addEventListener('click', ()=>{ if(!selected) return; const idx=elements.findIndex(x=>x.id===selected.id); if(idx>0){ const [el]=elements.splice(idx,1); elements.splice(idx-1,0,el); draw(); } });
+
+$('rotateSlider').addEventListener('input', ()=>{ if(selected){ selected.rotation=Number($('rotateSlider').value); draw(); }});
+$('opacity').addEventListener('input', ()=>{ if(selected){ selected.opacity=Number($('opacity').value); draw(); }});
+
+$('undo').addEventListener('click', ()=>{ if(undoStack.length===0) return; const state=undoStack.pop(); redoStack.push(JSON.stringify(elements)); restoreFromJSON(state); });
+$('redo').addEventListener('click', ()=>{ if(redoStack.length===0) return; const state=redoStack.pop(); undoStack.push(JSON.stringify(elements)); restoreFromJSON(state); });
+
+$('save').addEventListener('click', ()=>{ const link=document.createElement('a'); link.download='kavishe_meme.png'; link.href=canvas.toDataURL('image/png'); link.click(); });
+$('share').addEventListener('click', ()=>{ canvas.toBlob(blob=>{ const file=new File([blob],'meme.png',{type:'image/png'}); if(navigator.canShare && navigator.canShare({files:[file]})){ navigator.share({files:[file],title:'Meme',text:'Angalia meme!'}); } else { alert('Browser haitekelezi share API — tumia Hifadhi.'); } }); });
+
+document.querySelectorAll('.icon-library img').forEach(imgEl=>{ imgEl.addEventListener('click', ()=>{ const el={id:snapId(),type:'icon',src:imgEl.src,x:canvas.width/2,y:canvas.height/2,width:120,height:120,rotation:0}; el.imgObj=new Image(); el.imgObj.src=el.src; el.imgObj.onload=draw; elements.push(el); pushUndo(); draw(); }); });
+
+setInterval(()=>{ if(selected){ $('rotateSlider').value=selected.rotation||0; $('opacity').value=selected.opacity??1; if(selected.type==='text'){ $('textInput').value=selected.text; $('textSize').value=selected.size; $('textColor').value=selected.color; $('fontFamily').value=selected.font; $('bubbleType').value=selected.bubble||'none'; $('boldBtn').classList.toggle('active',selected.bold); $('italicBtn').classList.toggle('active',selected.italic); } } },200);
+
+/* Double-click edit text */
+canvas.addEventListener('dblclick', (e) => {
+  const p = getPos(e);
+  const hit = hitTest(p.x, p.y);
+  if(hit && hit.el.type==='text'){
+    const newText = prompt('Badilisha maandishi:', hit.el.text);
+    if(newText !== null){ pushUndo(); hit.el.text=newText; draw(); }
+  }
+});
+
+/* Update text live */
+$('textInput').addEventListener('input', () => { if(selected && selected.type==='text'){ selected.text=$('textInput').value; draw(); } });
+$('fontFamily').addEventListener('change', () => { if(selected && selected.type==='text'){ selected.font=$('fontFamily').value; draw(); } });
+$('textColor').addEventListener('input', () => { if(selected && selected.type==='text'){ selected.color=$('textColor').value; draw(); } });
+$('bubbleType').addEventListener('change', () => { if(selected && selected.type==='text'){ selected.bubble=$('bubbleType').value; draw(); } });
+$('textSize').addEventListener('input', () => { 
+  if(selected && selected.type==='text'){ 
+    selected.size = Number($('textSize').value); 
+    draw(); 
+  } 
+});
+
+// Bold / Italic toggle
+$('boldBtn').addEventListener('click', () => { 
+  if(selected && selected.type==='text'){ 
+    selected.bold = !selected.bold; 
+    $('boldBtn').classList.toggle('active', selected.bold); 
+    draw(); 
+  } 
+});
+$('italicBtn').addEventListener('click', () => { 
+  if(selected && selected.type==='text'){ 
+    selected.italic = !selected.italic; 
+    $('italicBtn').classList.toggle('active', selected.italic); 
+    draw(); 
+  } 
+});
+
+// Prevent scrolling on touch devices while interacting
+canvas.addEventListener('touchmove', (e) => { 
+  if(drag) e.preventDefault(); 
+}, {passive:false});
+</script>
+</body>
+</html>
